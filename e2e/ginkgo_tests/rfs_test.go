@@ -352,9 +352,13 @@ var _ = Describe("[ics-e2e] [sc_rfs] Dynamic Provisioning for RFS SC with Deploy
 // SC4 — rfs PVC + VAC(throughput 512)    → applied, share bandwidth is 512 Mbps
 // =============================================================================
 
+// wantCode pins the VPC error code in the event message so InvalidArgument from
+// another source (driver validation, VPC 401/403/404/429) cannot satisfy a
+// reject case. SC3 has no wantCode yet: set it once the code VPC returns for an
+// out-of-range bandwidth is confirmed on a live run.
 var rfsVACCases = []vacCase{
-	{id: "SC1", profile: "rfs", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true},
-	{id: "SC2", profile: "rfs", summary: "iops only", params: map[string]string{"iops": "500"}, reject: true},
+	{id: "SC1", profile: "rfs", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true, wantCode: "shares_profile_iops_not_allowed"},
+	{id: "SC2", profile: "rfs", summary: "iops only", params: map[string]string{"iops": "500"}, reject: true, wantCode: "shares_profile_iops_not_allowed"},
 	{id: "SC3", profile: "rfs", summary: "throughput out-of-range", params: map[string]string{"throughput": "99999"}, reject: true},
 	{id: "SC4", profile: "rfs", summary: "throughput only, in-range", params: map[string]string{"throughput": "512"}, wantBandwidth: 512},
 }

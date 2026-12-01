@@ -454,9 +454,13 @@ var _ = Describe("[ics-e2e] [sc] [with-daemonset] Dynamic Provisioning using dae
 // SC8 — dp2 PVC + VAC(iops 500)          → applied, share iops is 500
 // =============================================================================
 
+// wantCode pins the VPC error code in the event message so InvalidArgument from
+// another source (driver validation, VPC 401/403/404/429) cannot satisfy a
+// reject case. SC7 has no wantCode yet: set it once the code VPC returns for an
+// out-of-range iops is confirmed on a live run.
 var dp2VACCases = []vacCase{
-	{id: "SC5", profile: "dp2", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true},
-	{id: "SC6", profile: "dp2", summary: "throughput only", params: map[string]string{"throughput": "500"}, reject: true},
+	{id: "SC5", profile: "dp2", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true, wantCode: "shares_profile_bandwidth_not_allowed"},
+	{id: "SC6", profile: "dp2", summary: "throughput only", params: map[string]string{"throughput": "500"}, reject: true, wantCode: "shares_profile_bandwidth_not_allowed"},
 	{id: "SC7", profile: "dp2", summary: "iops out-of-range", params: map[string]string{"iops": "99999999"}, reject: true},
 	{id: "SC8", profile: "dp2", summary: "iops only", params: map[string]string{"iops": "500"}, wantIops: 500},
 }

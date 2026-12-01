@@ -285,9 +285,12 @@ const (
 	pvcBoundTimeout = 10 * time.Minute
 
 	vacDriverName = "vpc.file.csi.ibm.io"
-	// vacRejectCode is the gRPC code the driver returns when VPC rejects a
-	// parameter (e.g. shares_profile_bandwidth_not_allowed). It is a final
-	// error, unlike Internal/Unavailable which csi-resizer retries.
+	// vacRejectCode is the gRPC code the driver returns for a non-5xx backend
+	// error (e.g. shares_profile_bandwidth_not_allowed). It is a final error,
+	// unlike Internal, which csi-resizer retries. It is NOT proof on its own
+	// that VPC rejected the parameter: the driver's own parameter validation
+	// and VPC 401/403/404/429 responses also map to InvalidArgument. Reject
+	// cases therefore set vacCase.wantCode to also match the VPC error code.
 	vacRejectCode = "InvalidArgument"
 )
 
@@ -299,6 +302,7 @@ type vacCase struct {
 	summary       string            // e.g. "iops+throughput"
 	params        map[string]string // VAC parameters
 	reject        bool              // true: modification must be rejected with vacRejectCode
+	wantCode      string            // reject cases: VPC error code that must appear in the event message (empty = only vacRejectCode is checked)
 	wantIops      int64             // positive cases: expected share iops (0 = not checked)
 	wantBandwidth int64             // positive cases: expected share bandwidth in Mbps (0 = not checked)
 }
@@ -307,6 +311,9 @@ func (c vacCase) title() string {
 	outcome := "should apply VAC successfully"
 	if c.reject {
 		outcome = "should be rejected with " + vacRejectCode + " (VolumeModifyFailed)"
+		if c.wantCode != "" {
+			outcome = "should be rejected with " + vacRejectCode + " / " + c.wantCode + " (VolumeModifyFailed)"
+		}
 	}
 	return fmt.Sprintf("%s: %s PVC + VAC(%s): %s", c.id, strings.ToUpper(c.profile), c.summary, outcome)
 }
@@ -530,11 +537,11 @@ func waitForVACApplied(cs clientset.Interface, namespace, pvcName, vacName strin
 }
 
 // waitForVACRejected polls until a Warning/VolumeModifyFailed event whose
-// message carries vacRejectCode appears on the PVC, then asserts the VAC was
-// NOT applied. Events with other codes (Internal, Unavailable, auth errors) are
-// ignored: csi-resizer retries those, so they are not proof that VPC rejected
-// the parameter.
-func waitForVACRejected(cs clientset.Interface, namespace, pvcName, vacName string) {
+// message carries vacRejectCode (and wantCode, when set) appears on the PVC,
+// then asserts the VAC was NOT applied. Events with other gRPC codes (e.g.
+// Internal, which csi-resizer retries) are ignored. vacRejectCode alone does
+// not prove VPC rejected the parameter, so pass wantCode to pin the VPC error.
+func waitForVACRejected(cs clientset.Interface, namespace, pvcName, vacName, wantCode string) {
 	var seen []string
 	err := wait.PollUntilContextTimeout(context.TODO(), vacPollInterval, vacPollTimeout, true, func(ctx context.Context) (bool, error) {
 		events, err := cs.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{
@@ -552,15 +559,15 @@ func waitForVACRejected(cs clientset.Interface, namespace, pvcName, vacName stri
 		seen = seen[:0]
 		for _, e := range events.Items {
 			seen = append(seen, e.Message)
-			if strings.Contains(e.Message, vacRejectCode) {
+			if strings.Contains(e.Message, vacRejectCode) && strings.Contains(e.Message, wantCode) {
 				return true, nil
 			}
 		}
 		return false, nil
 	})
 	Expect(err).NotTo(HaveOccurred(),
-		"expected a VolumeModifyFailed Warning event containing %q on PVC %q; VolumeModifyFailed messages seen: %q",
-		vacRejectCode, pvcName, seen)
+		"expected a VolumeModifyFailed Warning event containing %q and %q on PVC %q; VolumeModifyFailed messages seen: %q",
+		vacRejectCode, wantCode, pvcName, seen)
 
 	// Confirm VAC was NOT applied
 	pvc, err := cs.CoreV1().PersistentVolumeClaims(namespace).Get(context.TODO(), pvcName, metav1.GetOptions{})
@@ -590,8 +597,15 @@ func shareIDForPVC(cs clientset.Interface, namespace, pvcName string) string {
 }
 
 // getShareInfo reads a share with a raw GET /shares/{id}. The beta SDK's Share
-// model has no bandwidth field, so the response is decoded generically. It
-// returns the HTTP status (0 if no response) alongside any error.
+// model (vpc-beta-go-sdk v0.8.0) has Iops and LifecycleState but no bandwidth
+// field, so the response is decoded generically. It returns the HTTP status
+// (0 if no response) alongside any error.
+//
+// The request mirrors the SDK's GetShareWithContext builder (Accept header and
+// version, generation=2, maturity=beta query parameters) but hardcodes
+// generation and drops the SDK's context and common headers. If the SDK
+// version is bumped, re-check this; once the SDK Share model exposes
+// bandwidth, replace this with VPCService.GetShare and remove it.
 func getShareInfo(shareID string) (shareInfo, int, error) {
 	svc := testsuites.VPCService
 	builder := core.NewRequestBuilder(core.GET)
@@ -680,11 +694,21 @@ func runVACSpec(cs clientset.Interface, namespace, scName string, c vacCase) {
 
 	shareID := shareIDForPVC(cs, namespace, pvcName)
 	before := currentShareInfo(shareID)
+	// A positive case must change something, otherwise the share check below
+	// would pass even if the modification did nothing.
+	if !c.reject {
+		if c.wantIops > 0 {
+			Expect(before.Iops).NotTo(Equal(c.wantIops), "share %q already has iops=%d; pick a VAC value that differs from the StorageClass default", shareID, c.wantIops)
+		}
+		if c.wantBandwidth > 0 {
+			Expect(before.Bandwidth).NotTo(Equal(c.wantBandwidth), "share %q already has bandwidth=%d; pick a VAC value that differs from the StorageClass default", shareID, c.wantBandwidth)
+		}
+	}
 
 	patchPVCWithVAC(cs, namespace, pvcName, vacName)
 
 	if c.reject {
-		waitForVACRejected(cs, namespace, pvcName, vacName)
+		waitForVACRejected(cs, namespace, pvcName, vacName, c.wantCode)
 		after := currentShareInfo(shareID)
 		Expect(after.Iops).To(Equal(before.Iops), "share %q iops changed although the VAC was rejected", shareID)
 		Expect(after.Bandwidth).To(Equal(before.Bandwidth), "share %q bandwidth changed although the VAC was rejected", shareID)
