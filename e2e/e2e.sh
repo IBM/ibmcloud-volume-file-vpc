@@ -90,6 +90,11 @@ while [[ $# -gt 0 ]]; do
 		shift
 		shift
 		;;
+		--run-vac-test-cases)
+		e2e_vac_test_case="$2"
+		shift
+		shift
+		;;
     		*)
     		UNKOWNPARAM+=("$1")
     		shift
@@ -307,9 +312,35 @@ else
 	echo -e "VPC-FILE-CSI-TEST-ROUNDOFF: SKIP" >> $E2E_TEST_RESULT
 fi
 
+# VolumeAttributesClass (VAC) tests for DP2 and RFS profiles.
+# Needs Kubernetes >= 1.34 (VAC GA); the specs skip themselves on older clusters.
+# Set DP2_SC (defaults to $SC) and RFS_SC (defaults to ibmc-vpc-file-regional) to Immediate-binding storage classes.
+if [[ "$e2e_vac_test_case" == "true" ]]; then
+	VAC_GINKGO_LOG=$(mktemp)
+	ginkgo -v -nodes=1 --focus="\[ics-e2e\] \[vac\]" ./e2e/ginkgo_tests -- -e2e-verify-service-account=false 2>&1 | tee "$VAC_GINKGO_LOG"
+	rc7=${PIPESTATUS[0]}
+	echo "Exit status for VAC test: $rc7"
+
+	# ginkgo exits 0 when every spec skips (e.g. Kubernetes < 1.34). Read the
+	# "N Passed" count from its summary line so that case is reported as SKIP.
+	vac_passed=$(grep -Eo '[0-9]+ Passed' "$VAC_GINKGO_LOG" | tail -n 1 | grep -Eo '[0-9]+')
+	rm -f "$VAC_GINKGO_LOG"
+
+	if [[ $rc7 -eq 0 && "${vac_passed:-0}" -eq 0 ]]; then
+		echo "No VAC spec passed (all skipped); reporting SKIP"
+		echo -e "VPC-FILE-CSI-TEST-VAC: SKIP" >> $E2E_TEST_RESULT
+	elif [[ $rc7 -eq 0 ]]; then
+		echo -e "VPC-FILE-CSI-TEST-VAC: PASS" >> $E2E_TEST_RESULT
+	else
+		echo -e "VPC-FILE-CSI-TEST-VAC: FAILED" >> $E2E_TEST_RESULT
+	fi
+else
+	echo -e "VPC-FILE-CSI-TEST-VAC: SKIP" >> $E2E_TEST_RESULT
+fi
+
 # Publish final reports
 overall_rc=0
-for rcvar in ${rc1:-0} ${rc2:-0} ${rc3:-0} ${rc4:-0} ${rc5:-0} ${rc6:-0}; do
+for rcvar in ${rc1:-0} ${rc2:-0} ${rc3:-0} ${rc4:-0} ${rc5:-0} ${rc6:-0} ${rc7:-0}; do
 	if [[ "$rcvar" -ne 0 ]]; then
 		overall_rc=1
 	fi
