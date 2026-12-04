@@ -339,7 +339,7 @@ var _ = Describe("[ics-e2e] [sc_rfs] Dynamic Provisioning for RFS SC with Deploy
 //
 // The driver does not check the volume's profile. It forwards iops/throughput
 // to VPC, and VPC rejects parameters the profile does not accept
-// (shares_profile_iops_not_allowed for rfs). The driver returns that backend
+// (shares_bad_field_update_for_rfs_profile for rfs). The driver returns that backend
 // error as gRPC InvalidArgument and csi-resizer records a VolumeModifyFailed
 // event on the PVC; the specs assert on that code (see waitForVACRejected) and
 // that the share is left unchanged. Use a separate VAC per profile.
@@ -357,8 +357,8 @@ var _ = Describe("[ics-e2e] [sc_rfs] Dynamic Provisioning for RFS SC with Deploy
 // reject case. SC3 has no wantCode yet: set it once the code VPC returns for an
 // out-of-range bandwidth is confirmed on a live run.
 var rfsVACCases = []vacCase{
-	{id: "SC1", profile: "rfs", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true, wantCode: "shares_profile_iops_not_allowed"},
-	{id: "SC2", profile: "rfs", summary: "iops only", params: map[string]string{"iops": "500"}, reject: true, wantCode: "shares_profile_iops_not_allowed"},
+	{id: "SC1", profile: "rfs", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true, wantCode: "shares_bad_field_update_for_rfs_profile"},
+	{id: "SC2", profile: "rfs", summary: "iops only", params: map[string]string{"iops": "500"}, reject: true, wantCode: "shares_bad_field_update_for_rfs_profile"},
 	{id: "SC3", profile: "rfs", summary: "throughput out-of-range", params: map[string]string{"throughput": "99999"}, reject: true},
 	{id: "SC4", profile: "rfs", summary: "throughput only, in-range", params: map[string]string{"throughput": "512"}, wantBandwidth: 512},
 }
