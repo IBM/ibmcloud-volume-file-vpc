@@ -631,6 +631,12 @@ func getShareInfo(shareID string) (shareInfo, int, error) {
 		return shareInfo{}, status, err
 	}
 
+	// Log the raw share so a bandwidth/iops mismatch can be diagnosed from the
+	// Jenkins output (GinkgoWriter is printed with ginkgo -v).
+	if raw, mErr := json.Marshal(body); mErr == nil {
+		fmt.Fprintf(GinkgoWriter, "GetShare %q: HTTP %d, url=%s, body=%s\n", shareID, status, svc.Service.Options.URL, raw)
+	}
+
 	var info shareInfo
 	info.State, _ = body["lifecycle_state"].(string)
 	if v, ok := body["iops"].(float64); ok {
