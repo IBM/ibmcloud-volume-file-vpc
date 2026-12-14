@@ -360,7 +360,7 @@ var rfsVACCases = []vacCase{
 	{id: "SC1", profile: "rfs", summary: "iops+throughput", params: map[string]string{"iops": "500", "throughput": "512"}, reject: true, wantCode: "shares_bad_field_update_for_rfs_profile"},
 	{id: "SC2", profile: "rfs", summary: "iops only", params: map[string]string{"iops": "500"}, reject: true, wantCode: "shares_bad_field_update_for_rfs_profile"},
 	{id: "SC3", profile: "rfs", summary: "throughput out-of-range", params: map[string]string{"throughput": "99999"}, reject: true},
-	{id: "SC4", profile: "rfs", summary: "throughput only, in-range", params: map[string]string{"throughput": "512"}, wantBandwidth: 512},
+	{id: "SC4", profile: "rfs", summary: "throughput only, in-range", params: map[string]string{"throughput": "800"}, wantBandwidth: 800},
 }
 
 var _ = Describe("[ics-e2e] [vac] [rfs] VolumeAttributesClass tests for rfs profile", func() {
