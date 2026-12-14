@@ -2,15 +2,34 @@ import json
 import argparse
 import subprocess
 import os
+import sys
 
-repoHome=os.environ['GOPATH']+ "/src/github.com/IBM/ibmcloud-volume-file-vpc"
+repoHome=os.environ.get('GOPATH', '') + "/src/github.com/IBM/ibmcloud-volume-file-vpc"
 finalResultFile=repoHome + "/file-vpc-csi-driver-e2e.out"
 confFile=repoHome +"/e2e/conf/testcases.json"
 
+data = {
+    "setup": [
+        "VPC-FILE-CSI-TEST: VERIFYING VPC FILE CSI DRIVER HEALTH"
+    ],
+    "e2e": [
+        "VPC-FILE-CSI-TEST-DP2",
+        "VPC-FILE-CSI-TEST-RFS",
+        "VPC-FILE-CSI-TEST-SNAPSHOT",
+        "VPC-FILE-CSI-TEST-DP2-EIT",
+        "VPC-FILE-CSI-TEST-ROUNDOFF",
+        "VPC-FILE-CSI-TEST-VAC"
+    ]
+}
+
+if os.path.exists(confFile):
+    try:
+        with open(confFile) as f:
+            data = json.load(f)
+    except Exception as e:
+        print("Warning: could not read {0}: {1}".format(confFile, str(e)))
+
 resultFile=open(finalResultFile, "w+")
-with open(confFile) as f:
-   data = json.load(f)
-f.close()
 
 def executetask(cmd):
         # Internal method to execute a command
@@ -59,7 +78,7 @@ def updateTestExecutionStatus(filename):
            (rc, cmd_out, cmd_err) = executetask(command)
            print (command)
            print("Setup part failed. Test cases may not have executed")
-           os.exit(1)
+           sys.exit(1)
         else:
            print ("Found " + e2e)
            command = "sed -i \"s/{testcase}: .*$/{testcase}: PASS/g\" {path}".format(testcase=e2e, path=finalResultFile)

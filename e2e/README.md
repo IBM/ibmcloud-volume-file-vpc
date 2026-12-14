@@ -51,3 +51,17 @@
     ```
     ginkgo -v -nodes=1 --focus="\[ics-e2e\] \[roundoff\]" ./ginkgo_tests -- --kubeconfig=$KUBECONFIG -e2e-verify-service-account=false
     ```
+
+11. Test VolumeAttributesClass (VAC) for DP2 and RFS profiles
+    ```
+    ginkgo -v -nodes=1 --focus="\[ics-e2e\] \[vac\]" ./ginkgo_tests -- --kubeconfig=$KUBECONFIG -e2e-verify-service-account=false
+    ```
+
+    Requirements:
+    - Kubernetes >= 1.34 (`storage.k8s.io/v1` VolumeAttributesClass). On older clusters every spec skips; `e2e.sh` then reports `VPC-FILE-CSI-TEST-VAC: SKIP`.
+    - `DP2_SC`: dp2 StorageClass with `Immediate` volume binding (defaults to `SC`).
+    - `RFS_SC`: rfs StorageClass with `Immediate` volume binding (defaults to `ibmc-vpc-file-regional`).
+    - Positive specs (SC4 throughput 512, SC8 iops 500) fail if the share already has that value, so the StorageClass defaults must differ.
+
+    Through `e2e.sh` the step only runs when `--run-vac-test-cases true` is passed.
+
